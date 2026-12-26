@@ -25,6 +25,8 @@ For password login, use Terraform 1.11 or later and an ephemeral source. See [pa
 
 ## Limitations and recovery
 
-Deletion removes the user, sessions, and accounts. Permission failures retain state; only a missing user is removed. Admin diagnostics omit response bodies to protect credentials.
+Kaneo clears verification when an email changes. If `email_verified = true`, the provider explicitly verifies the new address in a separate request. Confirm the new address independently before applying. Verification requires `users:credentials`.
+
+Deletion requires `users:delete` and removes the user, sessions, accounts and any workspaces where they are the only member. Transfer ownership of shared workspaces before removing their only owner. Permission failures retain state; only a missing user is removed. Admin diagnostics omit response bodies to protect credentials.
 
 Failed initial password setup retains the created user ID with no password version. Terraform may taint the user and propose replacement; review the plan before retrying. Failed rotation retains the last successful version so the next plan can retry.

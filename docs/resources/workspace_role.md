@@ -33,7 +33,7 @@ Assign memberships with `kaneo_workspace_role.triage.name`, not `.id`, to establ
 
 ### Required
 
-- `name` (String) Lowercase name without whitespace or commas. Rename is supported in place and preserves the native ID. `owner` is reserved.
+- `name` (String) Lowercase name of at most 64 characters without whitespace, control characters or commas. Rename is supported in place and preserves the native ID. `owner` is reserved.
 - `permissions` (Map of Set of String) Permission resources mapped to action sets. Updates replace the whole map. Action ordering is insignificant. Empty maps and empty sets are supported; null sets or actions are not. Kaneo validates permission resources and the caller's ability to grant each action.
 - `workspace_id` (String) Workspace identifier. Changing it replaces the role.
 
@@ -51,7 +51,7 @@ terraform import kaneo_workspace_role.triage workspace-id/role-id
 
 The authenticated `/api/auth/organization/list-roles?organizationId=workspace-id` endpoint returns role IDs, names, and permissions. Import reads the complete permission map.
 
-Kaneo 2.23.2 seeds `admin`, `member`, and `viewer` as dynamic database roles. Import those existing rows rather than trying to create duplicates. Their permissions can be managed, but deleting an assigned role is rejected. Kaneo may recreate missing seeded roles at startup. The static `owner` role has no dynamic row and cannot be created, imported, or deleted with this resource. Kaneo limits each workspace to 25 dynamic roles, including seeded roles.
+Kaneo seeds `admin`, `member`, and `viewer` as dynamic database roles. Import those existing rows rather than trying to create duplicates. Their permissions can be managed, but deleting an assigned role is rejected. Kaneo may recreate missing seeded roles at startup. The static `owner` role has no dynamic row and cannot be created, imported, or deleted with this resource. Kaneo limits each workspace to 25 dynamic roles, including seeded roles.
 
 ## Limitations and recovery
 

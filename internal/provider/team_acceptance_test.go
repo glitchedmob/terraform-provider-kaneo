@@ -10,6 +10,7 @@ import (
 	"testing"
 	"uuid"
 
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
@@ -79,13 +80,8 @@ resource "kaneo_team" "test" {
 	if err := api.request(http.MethodPost, "/auth/admin/set-role", map[string]string{"userId": signup.User.ID, "role": "admin"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	denied := func() string {
-		return outsider.providerConfig() + workspaces + `
-resource "kaneo_team" "test" {
- workspace_id = kaneo_workspace.test.id
- name = "renamed"
-}
-`
+	denied := func() {
+		outsider.assertDeniedRead(t, &teamResource{}, teamModel{ID: types.StringValue(id), WorkspaceID: types.StringValue(workspaceID), Name: types.StringValue("renamed")}, "Unable to Read Team")
 	}
 	resource.Test(t, resource.TestCase{ProtoV6ProviderFactories: acceptanceProviderFactories, CheckDestroy: api.checkDestroy, Steps: []resource.TestStep{
 		{Config: initial, Check: check("test", false)},
@@ -99,8 +95,7 @@ resource "kaneo_team" "test" {
 		{Config: renamed, ConfigPlanChecks: action(plancheck.ResourceActionUpdate), Check: check("renamed", false)},
 		{Config: renamed, ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}},
 		{PreConfig: func() { mutate("update-team", map[string]string{"name": "drift"}) }, Config: renamed, ConfigPlanChecks: action(plancheck.ResourceActionUpdate), Check: check("renamed", false)},
-		{Config: denied(), PlanOnly: true, ExpectError: regexp.MustCompile("Unable to Read Team")},
-		{Config: renamed, ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}},
+		{PreConfig: denied, Config: renamed, ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}},
 		{PreConfig: func() { mutate("remove-team", nil) }, Config: renamed, ConfigPlanChecks: action(plancheck.ResourceActionCreate), Check: check("renamed", true)},
 		{Config: config("renamed", "other"), ConfigPlanChecks: action(plancheck.ResourceActionDestroyBeforeCreate), Check: check("renamed", true)},
 		{PreConfig: func() {

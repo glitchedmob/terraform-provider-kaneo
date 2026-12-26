@@ -17,9 +17,22 @@ func authErrorCode(body []byte, code string) bool {
 	return json.Unmarshal(body, &payload) == nil && payload.Code == code
 }
 
-// Unlike list-organization, this endpoint checks existence before membership.
-// Only its explicit not-found response proves absence. A forbidden response
-// means the operator lost access and must not remove dependent state.
+// Organization lists hide archived and inaccessible workspaces. The admin
+// roles endpoint checks workspaces:read before looking up the workspace ID.
+func confirmWorkspaceDeleted(ctx context.Context, client *kaneoclient.ClientWithResponses, id string) error {
+	response, err := client.ListAdminWorkspaceRolesWithResponse(ctx, id)
+	if err != nil {
+		return fmt.Errorf("confirm workspace deletion: %w", err)
+	}
+	if response.JSON404 != nil && response.JSON404.Code == "NOT_FOUND" && response.JSON404.Message == "Workspace not found" {
+		return nil
+	}
+	if response.StatusCode() == 200 {
+		return fmt.Errorf("workspace %q still exists but is not visible to this account; check membership, workspace:read and archive status", id)
+	}
+	return fmt.Errorf("cannot confirm deletion of workspace %q (HTTP %d); restore access or use an operator with workspaces:read", id, response.StatusCode())
+}
+
 func workspacePresent(ctx context.Context, client *kaneoclient.ClientWithResponses, id string) (bool, error) {
 	response, err := client.GetWorkspacePresenceWithResponse(ctx, &kaneoclient.GetWorkspacePresenceParams{OrganizationId: id})
 	if err != nil {
@@ -27,6 +40,9 @@ func workspacePresent(ctx context.Context, client *kaneoclient.ClientWithRespons
 	}
 	if response.StatusCode() == 400 && authErrorCode(response.Body, "ORGANIZATION_NOT_FOUND") {
 		return false, nil
+	}
+	if response.StatusCode() == 403 && authErrorCode(response.Body, "MISSING_PERMISSION") {
+		return false, confirmWorkspaceDeleted(ctx, client, id)
 	}
 	if response.StatusCode() != 200 {
 		return false, apiResponseError("get workspace presence", response.StatusCode(), response.Body)

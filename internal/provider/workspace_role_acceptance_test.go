@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
-	"regexp"
 	"sort"
 	"testing"
 	"uuid"
 
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
@@ -31,12 +31,8 @@ func TestAccWorkspaceRoleLifecycle(t *testing.T) {
 	}
 	workspaces := acceptanceWorkspaceConfig("test", "Terraform role acceptance") +
 		acceptanceWorkspaceConfig("other", "Terraform role replacement")
-	config := func(name, permissions, workspace string, forbidden bool) string {
-		operator := api
-		if forbidden {
-			operator = outsider
-		}
-		return operator.providerConfig() + workspaces + fmt.Sprintf(`
+	config := func(name, permissions, workspace string) string {
+		return api.providerConfig() + workspaces + fmt.Sprintf(`
 resource "kaneo_workspace_role" "test" {
  workspace_id = kaneo_workspace.%s.id
  name = %q
@@ -45,6 +41,12 @@ resource "kaneo_workspace_role" "test" {
 `, workspace, name, permissions)
 	}
 	var id, workspaceID string
+	denied := func() {
+		outsider.assertDeniedRead(t, &workspaceRoleResource{}, workspaceRoleModel{
+			ID: types.StringValue(id), WorkspaceID: types.StringValue(workspaceID),
+			Name: types.StringValue("renamed"), Permissions: types.MapNull(types.SetType{ElemType: types.StringType}),
+		}, "Unable to Read Workspace Role")
+	}
 	check := func(name string, actions []string, replaced bool) resource.TestCheckFunc {
 		return resource.ComposeAggregateTestCheckFunc(resource.TestCheckResourceAttr(address, "name", name), func(state *terraform.State) error {
 			r := state.RootModule().Resources[address]
@@ -89,9 +91,9 @@ resource "kaneo_workspace_role" "test" {
 		}
 		return nil
 	}
-	initial := config("custom", `{task = ["update", "read"], project = []}`, "test", false)
-	renamed := config("renamed", `{task = ["read", "update"], project = []}`, "test", false)
-	changed := config("renamed", `{task = ["read"]}`, "test", false)
+	initial := config("custom", `{task = ["update", "read"], project = []}`, "test")
+	renamed := config("renamed", `{task = ["read", "update"], project = []}`, "test")
+	changed := config("renamed", `{task = ["read"]}`, "test")
 	action := func(a plancheck.ResourceActionType) resource.ConfigPlanChecks {
 		return resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(address, a)}}
 	}
@@ -119,14 +121,13 @@ resource "kaneo_workspace_role" "test" {
 		{ResourceName: address, ImportState: true, ImportStateVerify: true, ImportStateIdFunc: func(_ *terraform.State) (string, error) { return workspaceID + "/" + id, nil }},
 		{Config: renamed, ConfigPlanChecks: action(plancheck.ResourceActionUpdate), Check: check("renamed", []string{"read", "update"}, false)},
 		{Config: changed, ConfigPlanChecks: action(plancheck.ResourceActionUpdate), Check: check("renamed", []string{"read"}, false)},
-		{Config: config("renamed", `{}`, "test", false), ConfigPlanChecks: action(plancheck.ResourceActionUpdate), Check: resource.TestCheckResourceAttr(address, "permissions.%", "0")},
+		{Config: config("renamed", `{}`, "test"), ConfigPlanChecks: action(plancheck.ResourceActionUpdate), Check: resource.TestCheckResourceAttr(address, "permissions.%", "0")},
 		{Config: changed, ConfigPlanChecks: action(plancheck.ResourceActionUpdate), Check: check("renamed", []string{"read"}, false)},
 		{Config: changed, ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}},
 		{PreConfig: func() {
 			mutate("update-role", map[string]any{"permission": map[string][]string{"task": {"read", "update"}}})
 		}, Config: changed, ConfigPlanChecks: action(plancheck.ResourceActionUpdate), Check: check("renamed", []string{"read"}, false)},
-		{Config: config("renamed", `{task = ["read"]}`, "test", true), PlanOnly: true, ExpectError: regexp.MustCompile("Unable to Read Workspace Role")},
-		{Config: changed, ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}},
+		{PreConfig: denied, Config: changed, ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}},
 		{PreConfig: func() {
 			var roles []struct{ ID, Role string }
 			if err := api.request(http.MethodGet, "/auth/organization/list-roles?organizationId="+url.QueryEscape(workspaceID), nil, &roles); err != nil {
@@ -146,18 +147,18 @@ resource "kaneo_workspace_role" "test" {
 			if err := outsider.request(http.MethodPost, "/auth/organization/accept-invitation", map[string]string{"invitationId": invitation.ID}, nil); err != nil {
 				t.Fatal(err)
 			}
-		}, Config: config("renamed", `{task = ["read"]}`, "test", true), PlanOnly: true, ExpectError: regexp.MustCompile("Unable to Read Workspace Role")},
-		{Config: changed, ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}},
+			denied()
+		}, Config: changed, ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}},
 		importSeed("viewer"),
 		importSeed("member"),
 		importSeed("admin"),
 		{PreConfig: func() { mutate("delete-role", nil) }, Config: changed, ConfigPlanChecks: action(plancheck.ResourceActionCreate), Check: check("renamed", []string{"read"}, true)},
-		{Config: config("renamed", `{task = ["read"]}`, "other", false), ConfigPlanChecks: action(plancheck.ResourceActionDestroyBeforeCreate), Check: check("renamed", []string{"read"}, true)},
+		{Config: config("renamed", `{task = ["read"]}`, "other"), ConfigPlanChecks: action(plancheck.ResourceActionDestroyBeforeCreate), Check: check("renamed", []string{"read"}, true)},
 		{PreConfig: func() {
 			if err := api.request(http.MethodPost, "/auth/organization/delete", map[string]string{"organizationId": workspaceID}, nil); err != nil {
 				t.Fatal(err)
 			}
-		}, Config: config("renamed", `{task = ["read"]}`, "other", false), ConfigPlanChecks: action(plancheck.ResourceActionCreate), Check: check("renamed", []string{"read"}, true)},
+		}, Config: config("renamed", `{task = ["read"]}`, "other"), ConfigPlanChecks: action(plancheck.ResourceActionCreate), Check: check("renamed", []string{"read"}, true)},
 		{Config: api.providerConfig() + workspaces, Check: absent},
 	}})
 }

@@ -27,7 +27,7 @@ Import uses two native IDs separated by a slash. Neither ID may contain a slash.
 
 The authenticated `/api/auth/organization/list-roles?organizationId=workspace-id` endpoint returns role IDs, names, and permissions. Import reads the complete permission map.
 
-Kaneo 2.23.2 seeds `admin`, `member`, and `viewer` as dynamic database roles. Import those existing rows rather than trying to create duplicates. Their permissions can be managed, but deleting an assigned role is rejected. Kaneo may recreate missing seeded roles at startup. The static `owner` role has no dynamic row and cannot be created, imported, or deleted with this resource. Kaneo limits each workspace to 25 dynamic roles, including seeded roles.
+Kaneo seeds `admin`, `member`, and `viewer` as dynamic database roles. Import those existing rows rather than trying to create duplicates. Their permissions can be managed, but deleting an assigned role is rejected. Kaneo may recreate missing seeded roles at startup. The static `owner` role has no dynamic row and cannot be created, imported, or deleted with this resource. Kaneo limits each workspace to 25 dynamic roles, including seeded roles.
 
 ## Limitations and recovery
 

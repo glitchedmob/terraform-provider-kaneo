@@ -9,12 +9,24 @@ import (
 	"testing"
 	"time"
 
+	kaneoclient "github.com/glitchedmob/terraform-provider-kaneo/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
+
+func memberTestClient(t *testing.T, handler http.HandlerFunc) *kaneoclient.ClientWithResponses {
+	t.Helper()
+	return testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/workspace/ws" {
+			testEncodeResponse(t, w, map[string]string{"id": "ws", "role": "owner"})
+			return
+		}
+		handler(w, r)
+	})
+}
 
 func memberTestModel() workspaceMemberModel {
 	return workspaceMemberModel{ID: types.StringValue("ws/target@example.com"), WorkspaceID: types.StringValue("ws"), Email: types.StringValue("target@example.com"), Role: types.StringValue("member"), Status: types.StringUnknown(), MemberID: types.StringUnknown(), InvitationID: types.StringUnknown()}
@@ -31,7 +43,7 @@ func TestWorkspaceMemberLifecycle(t *testing.T) {
 			invitations := []map[string]any{}
 			members := []map[string]any{memberWire("owner", "owner@example.com", "owner")}
 			invites := 0
-			c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			c := memberTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 				var body map[string]any
 				if r.Method == "POST" {
 					if !testDecodeRequest(t, w, r, &body) {
@@ -166,7 +178,7 @@ func TestWorkspaceMemberDiscovery(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			c := memberTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 				switch {
 				case strings.HasSuffix(r.URL.Path, "get-full-organization"):
 					if _, err := fmt.Fprint(w, `{"id":"ws"}`); err != nil {
@@ -231,7 +243,7 @@ func TestWorkspaceMemberInvitationSafety(t *testing.T) {
 			case "accepted gap":
 				i["status"] = "accepted"
 			}
-			c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			c := memberTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 				var v any
 				switch {
 				case strings.HasSuffix(r.URL.Path, "get-full-organization"):
@@ -266,7 +278,7 @@ func TestWorkspaceMemberPaging(t *testing.T) {
 	for _, mode := range []string{"complete", "moving total", "repeat", "duplicate target", "multi role"} {
 		t.Run(mode, func(t *testing.T) {
 			pages := 0
-			c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			c := memberTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 				switch {
 				case strings.HasSuffix(r.URL.Path, "get-full-organization"):
 					if _, err := fmt.Fprint(w, `{"id":"ws"}`); err != nil {

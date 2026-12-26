@@ -209,6 +209,47 @@ func TestLabelMutationErrors(t *testing.T) {
 	}
 }
 
+func TestLabelDeleteContinuation(t *testing.T) {
+	label := labelTestAPIValue(t, labelFixture)
+	pending := strings.Replace(labelFixture, "{", `{"pendingDeletion":true,`, 1)
+	for _, tc := range []struct {
+		name             string
+		status           int
+		body, retryAfter string
+		retry            bool
+	}{
+		{"batch", 202, pending, "", true},
+		{"wrong root", 202, strings.Replace(pending, "label-1", "other", 1), "", false},
+		{"missing confirmation", 202, labelFixture, "", false},
+		{"busy", 429, `{}`, "1", true},
+		{"long rate limit", 429, `{}`, "3600", false},
+		{"wrong deleted id", 200, taskLabelFixture, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if r.Method != http.MethodDelete || r.URL.Path != "/label/label-1" {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+				}
+				body := labelFixture
+				if calls == 1 {
+					w.Header().Set("Retry-After", tc.retryAfter)
+					w.WriteHeader(tc.status)
+					body = tc.body
+				}
+				if _, err := fmt.Fprint(w, body); err != nil {
+					t.Error(err)
+				}
+			})
+			err := deleteWorkspaceLabel(t.Context(), client, label)
+			if tc.retry && (calls != 2 || err != nil) || !tc.retry && (calls != 1 || err == nil) {
+				t.Fatalf("calls=%d err=%v", calls, err)
+			}
+		})
+	}
+}
+
 func TestLabelCollision(t *testing.T) {
 	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {

@@ -11,6 +11,28 @@ permissions:
   contents: read
 
 jobs:
+  opentofu:
+    name: OpenTofu smoke tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      KANEO_VERSION: "2.53.0"
+      TF_ACC: "1"
+      TF_ACC_PROVIDER_HOST: registry.opentofu.org
+      TF_ACC_PROVIDER_NAMESPACE: glitchedmob
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: "1.13.9"
+          tofu_wrapper: false
+      - run: |
+          export TF_ACC_TERRAFORM_PATH="$(command -v tofu)"
+          go test -count=1 -timeout 10m ./internal/provider -run '^TestAcc(WorkspaceLifecycle|TaskLifecycle|LargeBoard|UserLifecycle|LabelAndTaskLabelLifecycle)$'
+
   acceptance:
     name: Kaneo ${{ matrix.kaneo-version }}
     runs-on: ubuntu-latest
@@ -19,7 +41,8 @@ jobs:
       fail-fast: false
       matrix:
         kaneo-version:
-          - "2.23.2"
+          - "2.51.0"
+          - "2.53.0"
     env:
       KANEO_VERSION: ${{ matrix.kaneo-version }}
     steps:

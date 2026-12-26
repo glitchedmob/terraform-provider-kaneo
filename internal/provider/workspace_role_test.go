@@ -184,7 +184,7 @@ func TestWorkspaceRoleNameValidation(t *testing.T) {
 	var response resource.SchemaResponse
 	(&workspaceRoleResource{}).Schema(t.Context(), resource.SchemaRequest{}, &response)
 	name := response.Schema.Attributes["name"].(schema.StringAttribute)
-	for _, value := range []string{"owner", "Owner", "", "UPPER", "Équipe", "two roles", "one,two", "custom", "admin", "member", "viewer"} {
+	for _, value := range []string{"owner", "Owner", "", "UPPER", "Équipe", "two roles", "one,two", "a\x01b", strings.Repeat("a", 65), "custom", "admin", "member", "viewer"} {
 		resp := validator.StringResponse{}
 		for _, v := range name.Validators {
 			v.ValidateString(t.Context(), validator.StringRequest{ConfigValue: types.StringValue(value)}, &resp)

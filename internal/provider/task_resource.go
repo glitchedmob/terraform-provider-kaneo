@@ -147,7 +147,15 @@ func (r *taskResource) Create(ctx context.Context, req resource.CreateRequest, r
 		resp.Diagnostics.AddError("Unable to Create Task", "Create task response did not contain a task in the requested project.")
 		return
 	}
-	state := taskModelFromAPI(*response.JSON200, plan)
+	task, err := taskAfterMutation(ctx, r.client, response.JSON200)
+	if err != nil {
+		partial := taskModelFromAPI(*response.JSON200, plan)
+		partial.Description = plan.Description
+		resp.Diagnostics.Append(resp.State.Set(ctx, &partial)...)
+		resp.Diagnostics.AddError("Unable to Read Created Task", err.Error())
+		return
+	}
+	state := taskModelFromAPI(*task, plan)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -184,7 +192,7 @@ func (r *taskResource) Update(ctx context.Context, req resource.UpdateRequest, r
 		return
 	}
 	response, err := r.client.UpdateTaskWithResponse(ctx, plan.ID.ValueString(), kaneoclient.UpdateTaskJSONRequestBody{
-		ProjectId: plan.ProjectID.ValueString(), Title: plan.Title.ValueString(), Description: plan.Description.ValueString(),
+		ProjectId: plan.ProjectID.ValueString(), Title: plan.Title.ValueString(), Description: plan.Description.ValueStringPointer(),
 		Status: plan.Status.ValueString(), Priority: kaneoclient.UpdateTaskJSONBodyPriority(plan.Priority.ValueString()),
 		Position: int32(prior.Position.ValueInt64()), UserId: plan.AssigneeID.ValueStringPointer(),
 		// Omission clears these fields in Kaneo's full update endpoint.
@@ -202,7 +210,12 @@ func (r *taskResource) Update(ctx context.Context, req resource.UpdateRequest, r
 		resp.Diagnostics.AddError("Unable to Update Task", "Update task response did not contain the requested task and project.")
 		return
 	}
-	state := taskModelFromAPI(*response.JSON200, plan)
+	task, err := taskAfterMutation(ctx, r.client, response.JSON200)
+	if err != nil {
+		resp.Diagnostics.AddError("Unable to Read Updated Task", err.Error())
+		return
+	}
+	state := taskModelFromAPI(*task, plan)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 

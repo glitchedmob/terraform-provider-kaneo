@@ -19,7 +19,7 @@ When Terraform manages the label or task, use `kaneo_label.bug.id` and `kaneo_ta
 
 Only one same-name label is allowed per task. Import existing copies; creates do not adopt them. Manage each task/name pair once and avoid concurrent creates. Use default destroy-before-create replacement; `create_before_destroy` can collide on the same task.
 
-Name and color are not managed here; independent edits do not replace the attachment. Workspace-label updates and deletion cascade to same-name copies, including unmanaged ones. See [label cascades](https://registry.terraform.io/providers/glitchedmob/kaneo/latest/docs/resources/label).
+Name and color are not managed here; independent edits do not replace the attachment. Workspace-label updates and deletion can affect linked copies, including unmanaged ones. See [label cascades](https://registry.terraform.io/providers/glitchedmob/kaneo/latest/docs/resources/label).
 
 ## Import
 
@@ -27,7 +27,7 @@ Import using `source-label-id/task-label-id`:
 
 {{ codefile "shell" .ImportFile }}
 
-The second ID is the copy ID, not the task ID. Import reads `task_id` and `workspace_id` from it. Supply a workspace-level source in the same workspace and configure the copy's current task. Kaneo stores no source-to-copy link; Terraform cannot prove the original source and uses your `label_id` for future recreation. See the [import guide](https://registry.terraform.io/providers/glitchedmob/kaneo/latest/docs/guides/import).
+The second ID is the copy ID, not the task ID. Import reads `task_id` and `workspace_id` from it. Supply a workspace-level source in the same workspace and configure the copy's current task. The public label response omits the source link. Terraform cannot verify the original source and uses your `label_id` for future recreation. See the [import guide](https://registry.terraform.io/providers/glitchedmob/kaneo/latest/docs/guides/import).
 
 ## Limitations and recovery
 

@@ -22,7 +22,7 @@ type workspaceModel struct {
 	CreatedAt   types.String `tfsdk:"created_at"`
 }
 
-func listWorkspaces(ctx context.Context, client *kaneoclient.ClientWithResponses) ([]kaneoclient.Workspace, error) {
+func listWorkspaces(ctx context.Context, client *kaneoclient.ClientWithResponses) ([]kaneoclient.AuthWorkspace, error) {
 	response, err := client.ListOrganizationWithResponse(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list workspaces: %w", err)
@@ -36,7 +36,7 @@ func listWorkspaces(ctx context.Context, client *kaneoclient.ClientWithResponses
 	return *response.JSON200, nil
 }
 
-func findWorkspace(ctx context.Context, client *kaneoclient.ClientWithResponses, id, slug string) (*kaneoclient.Workspace, error) {
+func findWorkspace(ctx context.Context, client *kaneoclient.ClientWithResponses, id, slug string) (*kaneoclient.AuthWorkspace, error) {
 	workspaces, err := listWorkspaces(ctx, client)
 	if err != nil {
 		return nil, err
@@ -53,7 +53,7 @@ func findWorkspace(ctx context.Context, client *kaneoclient.ClientWithResponses,
 	return nil, nil
 }
 
-func workspaceModelFromAPI(workspace kaneoclient.Workspace) workspaceModel {
+func workspaceModelFromAPI(workspace kaneoclient.AuthWorkspace) workspaceModel {
 	description := nullableStringToTerraform(workspace.Description)
 	if description.IsNull() && workspace.Metadata.IsSpecified() && !workspace.Metadata.IsNull() {
 		if metadata, err := workspace.Metadata.Get(); err == nil {

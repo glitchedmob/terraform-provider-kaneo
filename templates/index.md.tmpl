@@ -7,7 +7,7 @@ description: |-
 
 # Kaneo provider
 
-The Kaneo provider uses the Kaneo HTTP API. It supports Kaneo Cloud and self-hosted instances.
+The Kaneo provider uses the Kaneo HTTP API. It supports Kaneo Cloud and self-hosted Kaneo 2.51.0 or later. For self-hosted installations, set `endpoint` or `KANEO_API_URL` to the instance URL with the `/api` suffix. An explicit endpoint overrides the environment variable.
 
 ## Example usage
 
@@ -24,7 +24,7 @@ Both credentials are required; explicit attributes override their environment va
 
 ## Authentication limits
 
-Use an existing password-enabled account with permission for the requested resources. SSO-only accounts and interactive MFA are unsupported. Enable password sign-in if `DISABLE_LOGIN_FORM=true` blocks it, as in Kaneo 2.23.2. Use HTTPS outside local development.
+Use an existing password-enabled account with permission for the requested resources. SSO-only accounts and interactive MFA are unsupported. Enable password sign-in if `DISABLE_LOGIN_FORM=true` blocks it. Use HTTPS outside local development.
 
 Expired or revoked sessions are not renewed during a run; a new provider configuration signs in again. Managed-user [password arguments](https://registry.terraform.io/providers/glitchedmob/kaneo/latest/docs/guides/passwords) do not change provider authentication.
 

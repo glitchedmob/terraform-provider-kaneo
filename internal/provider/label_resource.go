@@ -35,7 +35,7 @@ func (r *labelResource) Metadata(_ context.Context, req resource.MetadataRequest
 
 func (r *labelResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Manages a workspace-level Kaneo label. Renaming, recoloring, or deleting it also affects same-name task copies in the workspace, including copies not managed by Terraform.",
+		MarkdownDescription: "Manages a workspace-level Kaneo label. Renaming, recoloring, or deleting it can affect task copies in the workspace, including copies not managed by Terraform.",
 		Attributes: map[string]schema.Attribute{
 			"id":           schema.StringAttribute{MarkdownDescription: "Workspace label identifier, not a task-copy ID.", Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"workspace_id": schema.StringAttribute{MarkdownDescription: "Workspace identifier. Changing this replaces the label and deletes matching copies in the previous workspace.", Required: true, Validators: []validator.String{stringvalidator.LengthAtLeast(1)}, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
@@ -181,25 +181,9 @@ func (r *labelResource) Delete(ctx context.Context, req resource.DeleteRequest, 
 		resp.Diagnostics.AddError("Unable to Delete Label", err.Error())
 		return
 	}
-	response, err := r.client.DeleteLabelWithResponse(ctx, state.ID.ValueString())
-	if err != nil {
+	if err := deleteWorkspaceLabel(ctx, r.client, *label); err != nil {
 		resp.Diagnostics.AddError("Unable to Delete Label", err.Error())
-		return
 	}
-	if response.StatusCode() == 200 {
-		return
-	}
-	if response.StatusCode() == 400 || response.StatusCode() == 404 {
-		label, err := getLabel(ctx, r.client, state.ID.ValueString(), state.WorkspaceID.ValueString())
-		if err != nil {
-			resp.Diagnostics.AddError("Unable to Delete Label", err.Error())
-			return
-		}
-		if label == nil {
-			return
-		}
-	}
-	resp.Diagnostics.AddError("Unable to Delete Label", apiResponseError("delete label", response.StatusCode(), response.Body).Error())
 }
 
 func (r *labelResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {

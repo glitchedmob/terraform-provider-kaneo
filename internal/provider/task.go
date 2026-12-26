@@ -28,7 +28,7 @@ type taskModel struct {
 }
 
 func getTask(ctx context.Context, client *kaneoclient.ClientWithResponses, id, projectID string) (*kaneoclient.Task, error) {
-	response, err := client.GetTaskWithResponse(ctx, id)
+	response, err := client.GetTaskWithResponse(ctx, id, &kaneoclient.GetTaskParams{View: new(kaneoclient.GetTaskParamsViewDetail)})
 	if err != nil {
 		return nil, fmt.Errorf("get task: %w", err)
 	}
@@ -48,6 +48,9 @@ func getTask(ctx context.Context, client *kaneoclient.ClientWithResponses, id, p
 	if task == nil || task.Id != id || task.ProjectId == "" {
 		return nil, fmt.Errorf("get task: response did not contain the requested task and its project ID")
 	}
+	if task.DescriptionDeferred != nil && *task.DescriptionDeferred {
+		return nil, fmt.Errorf("get task: detail response still deferred the description")
+	}
 	// The detail endpoint adds assignee display fields to the ordinary task.
 	return &kaneoclient.Task{
 		Id: task.Id, ProjectId: task.ProjectId, Title: task.Title, Description: task.Description,
@@ -57,43 +60,67 @@ func getTask(ctx context.Context, client *kaneoclient.ClientWithResponses, id, p
 	}, nil
 }
 
-// Missing tasks fail in workspace middleware with HTTP 400. As with projects,
-// only a successful, complete list can distinguish deletion from lookup errors.
-func taskAbsent(ctx context.Context, client *kaneoclient.ClientWithResponses, id, projectID string) (bool, error) {
-	// Omitting all query parameters disables pagination and includes every status.
-	response, err := client.ListTasksWithResponse(ctx, projectID, nil)
+func taskAfterMutation(ctx context.Context, client *kaneoclient.ClientWithResponses, task *kaneoclient.Task) (*kaneoclient.Task, error) {
+	if task.DescriptionDeferred == nil || !*task.DescriptionDeferred {
+		return task, nil
+	}
+	detail, err := getTask(ctx, client, task.Id, "")
 	if err != nil {
-		return false, fmt.Errorf("list tasks: %w", err)
+		return nil, err
 	}
-	if response.StatusCode() != 200 {
-		return false, apiResponseError("list tasks", response.StatusCode(), response.Body)
+	if detail.ProjectId != task.ProjectId {
+		return nil, fmt.Errorf("get task: project changed during the operation")
 	}
-	board := response.JSON200
-	if board == nil || board.Data.Id != projectID || board.Data.Columns == nil || board.Data.ArchivedTasks == nil || board.Data.PlannedTasks == nil {
-		return false, fmt.Errorf("list tasks: response did not contain the complete project board")
-	}
-	groups := [][]kaneoclient.BoardTask{board.Data.ArchivedTasks, board.Data.PlannedTasks}
-	for _, column := range board.Data.Columns {
-		if column.Tasks == nil {
-			return false, fmt.Errorf("list tasks: response contained an incomplete column")
-		}
-		groups = append(groups, column.Tasks)
-	}
-	found := false
+	return detail, nil
+}
+
+// A missing task and a failed scope lookup can return the same 400/404.
+// Every task page includes the columns needed for its tasks. Related pages
+// repeat those IDs and only add metadata, labels and links.
+func taskAbsent(ctx context.Context, client *kaneoclient.ClientWithResponses, id, projectID string) (bool, error) {
+	const limit = 100
 	seen := make(map[string]bool)
-	for _, tasks := range groups {
-		for _, task := range tasks {
-			if task.Id == "" || task.ProjectId != projectID || seen[task.Id] {
-				return false, fmt.Errorf("list tasks: response contained an invalid or duplicate task")
+	total := -1
+	for page := 1; ; page++ {
+		response, err := client.ListTasksWithResponse(ctx, projectID, &kaneoclient.ListTasksParams{Page: &page, Limit: new(limit)})
+		if err != nil {
+			return false, fmt.Errorf("list tasks: %w", err)
+		}
+		if response.StatusCode() != 200 {
+			return false, apiResponseError("list tasks", response.StatusCode(), response.Body)
+		}
+		board := response.JSON200
+		if board == nil || board.Data.Id != projectID || board.Data.Columns == nil || board.Data.ArchivedTasks == nil || board.Data.PlannedTasks == nil {
+			return false, fmt.Errorf("list tasks: response did not contain the complete project board")
+		}
+		p := board.Pagination
+		if p.Total == nil || *p.Total < 0 || p.Page != page || p.PageSize != limit ||
+			p.TotalPages != 1+(max(1, *p.Total)-1)/limit || (page > 1 && total != *p.Total) {
+			return false, fmt.Errorf("list tasks: invalid or changing pagination")
+		}
+		total = *p.Total
+		groups := [][]kaneoclient.BoardTask{board.Data.ArchivedTasks, board.Data.PlannedTasks}
+		for _, column := range board.Data.Columns {
+			if column.Tasks == nil {
+				return false, fmt.Errorf("list tasks: response contained an incomplete column")
 			}
-			seen[task.Id] = true
-			found = found || task.Id == id
+			groups = append(groups, column.Tasks)
+		}
+		for _, tasks := range groups {
+			for _, task := range tasks {
+				if task.Id == "" || task.ProjectId != projectID || seen[task.Id] {
+					return false, fmt.Errorf("list tasks: response contained an invalid or duplicate task")
+				}
+				seen[task.Id] = true
+			}
+		}
+		if len(seen) != min(page*limit, total) {
+			return false, fmt.Errorf("list tasks: incomplete board page")
+		}
+		if seen[id] || page == p.TotalPages {
+			return !seen[id], nil
 		}
 	}
-	if board.Pagination.Page != 1 || board.Pagination.TotalPages != 1 || float64(board.Pagination.Total) != float64(len(seen)) {
-		return false, fmt.Errorf("list tasks: response was paginated or incomplete")
-	}
-	return !found, nil
 }
 
 func taskModelFromAPI(task kaneoclient.Task, prior taskModel) taskModel {

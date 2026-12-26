@@ -42,7 +42,7 @@ func TestWorkspaceMemberReconciliation(t *testing.T) {
 			}
 			forbidden := false
 			mutations := 0
-			c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			c := memberTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 				var body map[string]any
 				if r.Method == "POST" {
 					mutations++
@@ -210,7 +210,7 @@ func TestWorkspaceMemberPresence(t *testing.T) {
 		{"wrong id", `{"id":"different"}`, 200, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			c := memberTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 				if !strings.HasSuffix(r.URL.Path, "get-full-organization") {
 					t.Error("unexpected endpoint")
 				}
@@ -236,7 +236,7 @@ func TestWorkspaceMemberPresence(t *testing.T) {
 }
 
 func TestWorkspaceMemberTerminalAfterAcceptedHistory(t *testing.T) {
-	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+	c := memberTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		var v any
 		switch {
 		case strings.HasSuffix(r.URL.Path, "get-full-organization"):

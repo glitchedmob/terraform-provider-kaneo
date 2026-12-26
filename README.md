@@ -6,12 +6,13 @@ The Kaneo provider manages Kaneo resources through Terraform for both cloud-host
 
 ## Requirements
 
-- [Terraform](https://developer.hashicorp.com/terraform/downloads) 1.0 or later
-- [Go](https://go.dev/doc/install) 1.27.1 or later
+- Self-hosted Kaneo 2.51.0 or later. CI tests 2.51.0 and 2.53.0. The minimum includes the [workspace authorization fixes](https://github.com/usekaneo/kaneo/security/advisories/GHSA-88rh-whxp-6rv3).
+- [Terraform](https://developer.hashicorp.com/terraform/downloads) 1.0 or later. Declarative imports require 1.5 or later. Write-only user passwords require 1.11 or later. CI also runs selected lifecycle tests with OpenTofu 1.13.9.
+- [Go](https://go.dev/doc/install) 1.27.1 or later for development.
 
 ## Authentication
 
-Set `KANEO_USERNAME` to an existing Kaneo account's email address and `KANEO_PASSWORD` to its password. The provider signs in and uses the returned Kaneo session, not an API key. See the [provider configuration](docs/index.md) for attributes and sign-in requirements.
+Set `KANEO_USERNAME` to an existing Kaneo account's email address and `KANEO_PASSWORD` to its password. Set `KANEO_API_URL` to your self-hosted API URL, including `/api`. Otherwise the provider defaults to Kaneo Cloud. The provider signs in and uses the returned Kaneo session, not an API key. See the [provider configuration](docs/index.md) for attributes and sign-in requirements.
 
 ## Resources and data sources
 
@@ -41,6 +42,10 @@ make build
 `make lint` runs `go tool golangci-lint`, pinned in the root `go.mod`, just as CI does. No separate installer or global installation is needed.
 
 The generated Go client and admin models in `internal/client/` are committed to the repository. Run `make generate` after updating the specifications or overlay in `openapi/`. See [API specifications](openapi/README.md) for the separately maintained admin endpoints and generation steps.
+
+### Acceptance tests
+
+Run `make testacc` with Docker and Terraform available. Each test starts a disposable Kaneo and PostgreSQL project. The default is Kaneo 2.53.0 on loopback port 5173. Use a free port per concurrent suite, for example `KANEO_VERSION=2.51.0 KANEO_TEST_PORT=15173 make testacc`. Tests use synthetic accounts. Treat failure logs as sensitive.
 
 ### Documentation
 
