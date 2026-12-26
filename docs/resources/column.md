@@ -46,7 +46,7 @@ resource "kaneo_column" "testing" {
 
 `position` changes only this column; it neither shifts others nor prevents ties. Import all columns and assign distinct positions to arrange the board. Ordering can fail after a successful create or update; refresh and review the plan before retrying.
 
-Kaneo reserves the slugs `planned` and `archived` for virtual task statuses and rejects duplicate slugs within a project.
+Kaneo reserves the slugs `planned` and `archived` for virtual task statuses and adds a numeric suffix to conflicting slugs. For example, another To Do column gets `to-do-2`.
 
 ## Import and default columns
 
@@ -59,7 +59,7 @@ Kaneo automatically creates four columns for a new project:
 | In Review | `in-review` | 2 | false |
 | Done | `done` | 3 | true |
 
-Import defaults rather than creating duplicates; conflicting creates fail instead of adopting them. Import requires `project-id/column-id`:
+Import defaults rather than creating duplicates. Creating a column with the same name does not adopt the original. Import requires `project-id/column-id`:
 
 ```shell
 terraform import kaneo_column.todo project-id/column-id

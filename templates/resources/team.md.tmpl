@@ -25,11 +25,11 @@ Import uses `workspace_id/team_id`, with two native IDs separated by a slash. Ne
 
 Find IDs with the authenticated `/api/auth/organization/list-teams?organizationId=workspace-id` endpoint. Names are not unique identifiers.
 
-Kaneo 2.23.2 seeds a default team named after the workspace and adds the workspace creator to it. Import that team to manage it; creation always adds another team, even when the name matches. Kaneo limits each workspace to 10 teams, including the default team.
+Kaneo seeds a default team named after the workspace and adds the workspace creator to it. Import that team to manage it; creation always adds another team, even when the name matches. Kaneo limits each workspace to 10 teams, including the default team.
 
 ## Deletion and recovery
 
-Kaneo prohibits deleting the last team. Terraform retains state and reports an error. Keep an unmanaged default team, or create another team before retrying deletion. Managing every team can block a full Terraform destroy because dependent teams are deleted before their workspace. To delete the workspace out of band instead, refresh afterward to reconcile state.
+Kaneo prohibits deleting the last team. Terraform retains state and reports an error. Keep an unmanaged default team, or create another team before retrying deletion. Managing every team can block a full Terraform destroy because dependent teams are deleted before their workspace. To delete the workspace out of band instead, refresh afterward with an operator who has the instance permission `workspaces:read` to confirm deletion.
 
 Better Auth also rejects deleting the session's active team. Clear the active team for that session before retrying; the provider does not change session selection. Team deletion removes its memberships and strips its ID from pending invitations.
 

@@ -77,7 +77,7 @@ data "kaneo_project" "by_slug" {
 }
 `, name, slug, optional)
 	}
-	var projectID, workspaceID, duplicateID string
+	var projectID, workspaceID string
 	checks := func(name, slug, icon, description string, public bool) resource.TestCheckFunc {
 		checks := []resource.TestCheckFunc{
 			api.checkProject(address),
@@ -136,27 +136,16 @@ data "kaneo_project" "by_slug" {
 				),
 			},
 			{
-				PreConfig: func() {
-					var duplicate map[string]any
-					if err := api.request(http.MethodPost, "/project", map[string]string{
-						"workspaceId": workspaceID, "name": "Duplicate slug", "slug": "NEW", "icon": "Layout",
-					}, &duplicate); err != nil {
-						t.Fatal(err)
-					}
-					duplicateID, _ = duplicate["id"].(string)
-					if duplicateID == "" {
-						t.Fatal("duplicate project has no ID")
-					}
-				},
-				Config:      cleared,
-				ExpectError: regexp.MustCompile(`multiple projects have slug`),
+				Config: cleared + `
+resource "kaneo_project" "duplicate" {
+ workspace_id = kaneo_workspace.test.id
+ name = "Duplicate key"
+ slug = "NEW"
+}
+`,
+				ExpectError: regexp.MustCompile(`HTTP 409`),
 			},
 			{
-				PreConfig: func() {
-					if err := api.request(http.MethodDelete, "/project/"+url.PathEscape(duplicateID), nil, nil); err != nil {
-						t.Fatal(err)
-					}
-				},
 				Config: workspaceConfig,
 				Check: func(_ *terraform.State) error {
 					project, err := api.project(workspaceID, projectID)

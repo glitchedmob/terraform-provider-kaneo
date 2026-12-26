@@ -15,6 +15,6 @@ Retrieves a Kaneo project, including archived projects. Specify either `id` alon
 
 {{ .SchemaMarkdown | trimspace }}
 
-Lookup arguments must not be empty. Missing or ambiguous matches fail. Kaneo allows duplicate slugs within a workspace; use an ID to disambiguate.
+Lookup arguments must not be empty. Missing or ambiguous matches fail. Kaneo rejects conflicting keys for new projects. Use an ID if legacy projects share a key.
 
 The lookup also returns `id`, `workspace_id`, and `slug` when they are not supplied.

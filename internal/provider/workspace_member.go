@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/mail"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -117,6 +118,9 @@ func observeWorkspaceMember(ctx context.Context, client *kaneoclient.ClientWithR
 			break
 		}
 	}
+	if err := requireInvitationVisibility(ctx, client, ws); err != nil {
+		return out, err
+	}
 	response, err := client.ListOrganizationInvitationsWithResponse(ctx, &kaneoclient.ListOrganizationInvitationsParams{OrganizationId: ws})
 	if err != nil {
 		return out, fmt.Errorf("list invitations: %w", err)
@@ -165,6 +169,27 @@ func observeWorkspaceMember(ctx context.Context, client *kaneoclient.ClientWithR
 		out.live = &copy
 	}
 	return out, nil
+}
+
+// Kaneo returns a filtered 200 to non-inviters and hides owner invitations
+// even from other inviters. Only owners and instance admins see the full list.
+func requireInvitationVisibility(ctx context.Context, client *kaneoclient.ClientWithResponses, ws string) error {
+	workspace, err := client.GetWorkspaceWithResponse(ctx, ws)
+	if err != nil {
+		return fmt.Errorf("check invitation visibility: %w", err)
+	}
+	if workspace.JSON200 == nil || workspace.JSON200.Id != ws || workspace.JSON200.Role.GetOrEmpty() == "" {
+		return fmt.Errorf("cannot confirm workspace membership for invitation discovery (HTTP %d)", workspace.StatusCode())
+	}
+	if slices.Contains(strings.Split(workspace.JSON200.Role.GetOrEmpty(), ","), "owner") {
+		return nil
+	}
+	session, err := client.GetSessionWithResponse(ctx)
+	if err != nil || session.JSON200 == nil || session.JSON200.User.Id == "" || session.JSON200.User.Role == nil ||
+		!slices.Contains(strings.Split(*session.JSON200.User.Role, ","), "admin") {
+		return fmt.Errorf("cannot confirm a complete invitation list; use a workspace owner or an instance administrator with workspace membership")
+	}
+	return nil
 }
 
 func inviteWorkspaceMember(ctx context.Context, client *kaneoclient.ClientWithResponses, ws, email, role string) (*kaneoclient.WorkspaceInvitation, error) {

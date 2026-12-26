@@ -102,7 +102,7 @@ func userRequestError(operation string, status int, err error) error {
 	}
 	return fmt.Errorf("%s returned HTTP %d", operation, status)
 }
-func (m *userModel) fromAPI(user kaneoclient.AdminUser) {
+func (m *userModel) fromAPI(user kaneoclient.AuthAdminUser) {
 	m.ID = types.StringValue(user.Id)
 	if m.Email.IsNull() || m.Email.IsUnknown() || !strings.EqualFold(m.Email.ValueString(), user.Email) {
 		m.Email = types.StringValue(user.Email)
@@ -135,9 +135,9 @@ func (r *userResource) Create(ctx context.Context, req resource.CreateRequest, r
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	body := kaneoclient.CreateAdminUserJSONRequestBody{Email: strings.ToLower(plan.Email.ValueString()), Name: plan.Name.ValueString(), Role: plan.Role.ValueString()}
+	body := kaneoclient.CreateAuthAdminUserJSONRequestBody{Email: strings.ToLower(plan.Email.ValueString()), Name: plan.Name.ValueString(), Role: plan.Role.ValueString()}
 	body.Data.EmailVerified = plan.EmailVerified.ValueBool()
-	response, err := r.client.CreateAdminUserWithResponse(ctx, body)
+	response, err := r.client.CreateAuthAdminUserWithResponse(ctx, body)
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to Create User", userRequestError("create user", 0, err).Error())
 		return
@@ -172,12 +172,12 @@ func (r *userResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	response, err := r.client.GetAdminUserWithResponse(ctx, &kaneoclient.GetAdminUserParams{Id: state.ID.ValueString()})
+	response, err := r.client.GetAuthAdminUserWithResponse(ctx, &kaneoclient.GetAuthAdminUserParams{Id: state.ID.ValueString()})
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to Read User", userRequestError("get user", 0, err).Error())
 		return
 	}
-	if response.StatusCode() == 404 {
+	if response.StatusCode() == 404 && authErrorCode(response.Body, "USER_NOT_FOUND") {
 		resp.State.RemoveResource(ctx)
 		return
 	}
@@ -201,7 +201,7 @@ func (r *userResource) Update(ctx context.Context, req resource.UpdateRequest, r
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	response, err := r.client.UpdateAdminUserWithResponse(ctx, kaneoclient.UpdateAdminUserJSONRequestBody{UserId: plan.ID.ValueString(), Data: kaneoclient.AdminUserData{Email: strings.ToLower(plan.Email.ValueString()), Name: plan.Name.ValueString(), Role: plan.Role.ValueString(), EmailVerified: plan.EmailVerified.ValueBool()}})
+	response, err := r.client.UpdateAuthAdminUserWithResponse(ctx, kaneoclient.UpdateAuthAdminUserJSONRequestBody{UserId: plan.ID.ValueString(), Data: kaneoclient.AdminUserData{Email: strings.ToLower(plan.Email.ValueString()), Name: plan.Name.ValueString(), Role: plan.Role.ValueString(), EmailVerified: plan.EmailVerified.ValueBool()}})
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to Update User", userRequestError("update user", 0, err).Error())
 		return
@@ -210,17 +210,35 @@ func (r *userResource) Update(ctx context.Context, req resource.UpdateRequest, r
 		resp.Diagnostics.AddError("Unable to Update User", userRequestError("update user", response.StatusCode(), nil).Error())
 		return
 	}
-	if response.JSON200 == nil || response.JSON200.Id == "" {
-		resp.Diagnostics.AddError("Unable to Update User", "Update response did not contain a user ID.")
+	if response.JSON200 == nil || response.JSON200.Id != state.ID.ValueString() || !strings.EqualFold(response.JSON200.Email, plan.Email.ValueString()) {
+		resp.Diagnostics.AddError("Unable to Update User", "Update response did not confirm the requested user and email.")
 		return
 	}
 	version := plan.PasswordWOVersion
+	verify := plan.EmailVerified.ValueBool() && !response.JSON200.EmailVerified
 	plan.fromAPI(*response.JSON200)
 	plan.PasswordWO = types.StringNull()
 	plan.PasswordWOVersion = state.PasswordWOVersion
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 	if resp.Diagnostics.HasError() {
 		return
+	}
+	// Kaneo resets verification on email changes, even if the update requested true.
+	if verify {
+		confirmation, err := r.client.MarkAdminUserEmailVerifiedWithResponse(ctx, plan.ID.ValueString())
+		if err != nil {
+			resp.Diagnostics.AddError("Unable to Verify User Email", userRequestError("verify email", 0, err).Error())
+			return
+		}
+		if confirmation.StatusCode() != 200 || confirmation.JSON200 == nil || !confirmation.JSON200.EmailVerified {
+			resp.Diagnostics.AddError("Unable to Verify User Email", fmt.Sprintf("Kaneo did not confirm verification (HTTP %d). Check users:credentials permission and refresh before retrying.", confirmation.StatusCode()))
+			return
+		}
+		plan.EmailVerified = types.BoolValue(true)
+		resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
 	}
 	if !version.IsNull() && !version.Equal(state.PasswordWOVersion) {
 		if err := r.setPassword(ctx, plan.ID.ValueString(), password); err != nil {
@@ -237,19 +255,19 @@ func (r *userResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	response, err := r.client.RemoveAdminUserWithResponse(ctx, kaneoclient.RemoveAdminUserJSONRequestBody{UserId: state.ID.ValueString()})
+	response, err := r.client.DeleteAdminUserWithResponse(ctx, state.ID.ValueString())
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to Delete User", userRequestError("remove user", 0, err).Error())
 		return
 	}
-	if response.StatusCode() == 404 {
+	if response.JSON404 != nil && response.JSON404.Code == "NOT_FOUND" && response.JSON404.Message == "User not found" {
 		return
 	}
 	if response.StatusCode() != 200 {
 		resp.Diagnostics.AddError("Unable to Delete User", userRequestError("remove user", response.StatusCode(), nil).Error())
 		return
 	}
-	if response.JSON200 == nil || !response.JSON200.Success {
+	if response.JSON200 == nil || response.JSON200.Id != state.ID.ValueString() {
 		resp.Diagnostics.AddError("Unable to Delete User", "Remove response did not confirm success.")
 	}
 }

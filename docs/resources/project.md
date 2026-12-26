@@ -29,14 +29,14 @@ resource "kaneo_project" "platform" {
 ### Required
 
 - `name` (String) Project name. Must not be empty.
-- `slug` (String) Prefix used in task identifiers, for example `PLAT` in `PLAT-12`. Must not be empty.
+- `slug` (String) Prefix used in task identifiers, for example `PLAT` in `PLAT-12`. Must be nonempty and unique within the workspace, including archived projects.
 - `workspace_id` (String) Workspace identifier. Changing this replaces the project rather than moving it and deletes its old contents without copying them.
 
 ### Optional
 
 - `description` (String) Project description. Defaults to an empty string. Removing this argument clears the description.
 - `icon` (String) Project icon name. Defaults to Layout.
-- `is_public` (Boolean) Whether the project board is readable without signing in. Defaults to false.
+- `is_public` (Boolean) Whether the project board is readable without signing in. Defaults to false. Changing visibility requires `project:share`.
 
 ### Read-Only
 

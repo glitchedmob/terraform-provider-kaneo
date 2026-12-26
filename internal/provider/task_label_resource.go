@@ -144,7 +144,7 @@ func (r *taskLabelResource) Read(ctx context.Context, req resource.ReadRequest, 
 		return
 	}
 	if state.TaskID.IsNull() {
-		// Import supplies the source ID because Kaneo stores no source-to-copy link.
+		// The label response omits the source ID, so import must supply it.
 		if label.TaskId.GetOrEmpty() == "" {
 			resp.Diagnostics.AddError("Invalid Task Label Import", "The imported ID must identify a task-label copy, not a workspace label.")
 			return

@@ -21,7 +21,7 @@ import (
 )
 
 const taskFixture = `{"id":"task-1","projectId":"project-1","title":"Testing","description":"Description","status":"testing","priority":"high","userId":"user-1","startDate":"2026-09-01T12:00:00.12Z","dueDate":"2026-09-02T12:00:00.001Z","number":16777217,"position":16777217,"createdAt":"2026-09-01T12:00:00Z"}`
-const emptyTaskBoard = `{"data":{"id":"project-1","columns":[{"tasks":[]}],"archivedTasks":[],"plannedTasks":[]},"pagination":{"page":1,"totalPages":1,"total":0}}`
+const emptyTaskBoard = `{"data":{"id":"project-1","columns":[{"tasks":[]}],"archivedTasks":[],"plannedTasks":[]},"pagination":{"page":1,"pageSize":100,"totalPages":1,"total":0}}`
 
 func taskTestState(t *testing.T) tfsdk.State {
 	t.Helper()
@@ -29,6 +29,40 @@ func taskTestState(t *testing.T) tfsdk.State {
 	testFixture(t, taskFixture, &task)
 	plan := testPlan(t, &taskResource{}, taskModelFromAPI(task, taskModel{}))
 	return tfsdk.State(plan)
+}
+
+func TestTaskDeferredReadFailureRetainsCreatedTask(t *testing.T) {
+	state := taskTestState(t)
+	var want taskModel
+	if diags := state.Get(t.Context(), &want); diags.HasError() {
+		t.Fatal(diags)
+	}
+	r := &taskResource{client: testClient(t, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodPost {
+			_, err := fmt.Fprint(w, strings.Replace(taskFixture, `"description":"Description"`, `"description":null,"descriptionDeferred":true`, 1))
+			if err != nil {
+				t.Error(err)
+			}
+			return
+		}
+		if req.Method != http.MethodGet || req.URL.Path != "/task/task-1" || req.URL.Query().Get("view") != "detail" {
+			t.Errorf("unexpected request: %s %s", req.Method, req.URL)
+		}
+		w.WriteHeader(http.StatusForbidden)
+	})}
+	planned := want
+	planned.ID, planned.CreatedAt = types.StringUnknown(), types.StringUnknown()
+	planned.Number, planned.Position = types.Int64Unknown(), types.Int64Unknown()
+	plan := testPlan(t, r, planned)
+	resp := resource.CreateResponse{State: tfsdk.State{Schema: plan.Schema}}
+	r.Create(t.Context(), resource.CreateRequest{Plan: plan}, &resp)
+	if !resp.Diagnostics.HasError() || resp.Diagnostics.Errors()[0].Summary() != "Unable to Read Created Task" {
+		t.Fatalf("expected a detail read error, got %v", resp.Diagnostics)
+	}
+	var got taskModel
+	if diags := resp.State.Get(t.Context(), &got); diags.HasError() || got != want {
+		t.Fatalf("incomplete task state after create: %+v, %v", got, diags)
+	}
 }
 
 func TestTaskMutationWireShapes(t *testing.T) {
@@ -231,6 +265,51 @@ func TestTaskMutationErrors(t *testing.T) {
 	}
 }
 
+func TestTaskAbsenceAcrossPages(t *testing.T) {
+	for _, tc := range []struct {
+		name, lastID      string
+		total             int
+		absent, wantError bool
+	}{
+		{"absent", "last", 101, true, false},
+		{"found on second page", "target", 101, false, false},
+		{"duplicate across pages", "task-0", 101, false, true},
+		{"total changed", "last", 102, false, true},
+		{"missing page", "", 101, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				var page, total int
+				tasks := []map[string]string{}
+				switch r.URL.Query().Get("page") {
+				case "1":
+					page, total = 1, 101
+					for i := range 100 {
+						tasks = append(tasks, map[string]string{"id": fmt.Sprintf("task-%d", i), "projectId": "project"})
+					}
+				case "2":
+					page, total = 2, tc.total
+					if tc.lastID != "" {
+						tasks = append(tasks, map[string]string{"id": tc.lastID, "projectId": "project"})
+					}
+				default:
+					t.Errorf("unexpected page: %v", r.URL)
+					w.WriteHeader(500)
+					return
+				}
+				testEncodeResponse(t, w, map[string]any{
+					"data":       map[string]any{"id": "project", "columns": []any{}, "archivedTasks": tasks, "plannedTasks": []any{}},
+					"pagination": map[string]int{"page": page, "pageSize": 100, "total": total, "totalPages": 2, "relatedTotalPages": 3},
+				})
+			})
+			absent, err := taskAbsent(t.Context(), client, "target", "project")
+			if absent != tc.absent || (err != nil) != tc.wantError {
+				t.Fatalf("absent=%t err=%v", absent, err)
+			}
+		})
+	}
+}
+
 func TestTaskMissingAndReadErrors(t *testing.T) {
 	withTask := func(group string) string {
 		board := strings.Replace(emptyTaskBoard, `"`+group+`":[]`, `"`+group+`":[`+taskFixture+`]`, 1)
@@ -260,6 +339,7 @@ func TestTaskMissingAndReadErrors(t *testing.T) {
 		{"incompleteBoard", 400, `{}`, 200, `{"data":{"id":"project-1"}}`, false},
 		{"wrongProject", 400, `{}`, 200, strings.Replace(emptyTaskBoard, "project-1", "project-2", 1), false},
 		{"paginated", 400, `{}`, 200, strings.Replace(emptyTaskBoard, `"totalPages":1`, `"totalPages":2`, 1), false},
+		{"missingCount", 400, `{}`, 200, strings.Replace(emptyTaskBoard, `,"total":0`, "", 1), false},
 		{"wrongCount", 400, `{}`, 200, strings.Replace(emptyTaskBoard, `"total":0`, `"total":1`, 1), false},
 		{"invalidTask", 400, `{}`, 200, strings.Replace(withTask("tasks"), `"id":"task-1"`, `"id":""`, 1), false},
 		{"duplicateTask", 400, `{}`, 200, strings.Replace(withTask("tasks"), `"archivedTasks":[]`, `"archivedTasks":[`+taskFixture+`]`, 1), false},
@@ -275,8 +355,8 @@ func TestTaskMissingAndReadErrors(t *testing.T) {
 						w.WriteHeader(500)
 						return
 					}
-					if r.URL.RawQuery != "" {
-						t.Errorf("absence lookup must be unfiltered and unpaginated: %s", r.URL.RawQuery)
+					if r.URL.Query().Encode() != "limit=100&page=1" {
+						t.Errorf("unexpected absence lookup: %s", r.URL.RawQuery)
 					}
 					w.WriteHeader(tc.boardStatus)
 					if _, err := fmt.Fprint(w, tc.board); err != nil {

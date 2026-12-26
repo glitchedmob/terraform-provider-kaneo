@@ -9,7 +9,7 @@ description: |-
 
 Manages a workspace-level label. Use [`kaneo_task_label`](https://registry.terraform.io/providers/glitchedmob/kaneo/latest/docs/resources/task_label) to attach it to a task.
 
-Deleting or replacing a workspace label also deletes same-name task-label copies throughout that workspace, including copies not managed by Terraform. Renaming or recoloring the workspace label updates those copies.
+Renaming, recoloring, replacing or deleting a workspace label affects task copies, including copies outside Terraform. Updates and deletion require `task:update`, the corresponding label permission and access to all projects.
 
 ## Example usage
 
@@ -37,7 +37,7 @@ resource "kaneo_label" "bug" {
 - `id` (String) Workspace label identifier, not a task-copy ID.
 - `updated_at` (String) Label last update timestamp in RFC3339 format.
 
-Cascades match the workspace and previous label name, even for separately created copies. Independently renamed copies no longer match.
+Kaneo 2.51 and 2.52 match copies by workspace and previous name. Starting with 2.53, Kaneo tracks links to the workspace label. Independently renaming a task copy breaks the link.
 
 Import existing labels; creates do not adopt collisions. Manage each workspace/name pair once and avoid concurrent same-name creates, which can race.
 
@@ -54,5 +54,7 @@ Match `workspace_id`, `name`, and `color` before applying. Task-copy IDs are rej
 ## Limitations and recovery
 
 Terraform restores configured values and recreates deleted labels. Failed or unauthorized lookups retain state; reconcile an externally deleted workspace separately if its label list is unreadable.
+
+Kaneo deletes up to 25 task copies per request. The provider continues deletion on HTTP 202 and waits on rate limits for up to five minutes in total. Retry an interrupted destroy to resume it.
 
 To remove a label from just one task, destroy its `kaneo_task_label` resource, not this workspace-label resource.

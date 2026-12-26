@@ -16,6 +16,8 @@ import (
 	"uuid"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
+	fwresource "github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
@@ -103,6 +105,27 @@ func (a *acceptanceAPI) request(method, path string, body, result any) (err erro
 
 func (a *acceptanceAPI) providerConfig() string {
 	return fmt.Sprintf("provider \"kaneo\" {\n endpoint = %q\n username = %q\n password = %q\n}\n", a.endpoint, a.username, a.password)
+}
+
+// A plan under the outsider's credentials would fail on the parent workspace
+// first. Exercise the child read directly to verify that denial retains state.
+func (a *acceptanceAPI) assertDeniedRead(t *testing.T, r fwresource.ResourceWithConfigure, model any, summary string) {
+	t.Helper()
+	client, err := newAPIClient(t.Context(), a.endpoint, a.username, a.password, "acceptance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var configured fwresource.ConfigureResponse
+	r.Configure(t.Context(), fwresource.ConfigureRequest{ProviderData: client}, &configured)
+	if configured.Diagnostics.HasError() {
+		t.Fatal(configured.Diagnostics)
+	}
+	state := tfsdk.State(testPlan(t, r, model))
+	read := fwresource.ReadResponse{State: state}
+	r.Read(t.Context(), fwresource.ReadRequest{State: state}, &read)
+	if !read.Diagnostics.HasError() || read.Diagnostics.Errors()[0].Summary() != summary || !read.State.Raw.Equal(state.Raw) {
+		t.Fatalf("expected denied read with retained state, got %v", read.Diagnostics)
+	}
 }
 
 func acceptanceWorkspaceConfig(label, name string) string {

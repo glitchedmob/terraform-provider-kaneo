@@ -122,6 +122,10 @@ func (r *workspaceResource) Read(ctx context.Context, req resource.ReadRequest, 
 		return
 	}
 	if workspace == nil {
+		if err := confirmWorkspaceDeleted(ctx, r.client, state.ID.ValueString()); err != nil {
+			resp.Diagnostics.AddError("Unable to Read Workspace", err.Error())
+			return
+		}
 		resp.State.RemoveResource(ctx)
 		return
 	}

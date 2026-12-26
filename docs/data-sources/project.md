@@ -40,6 +40,6 @@ data "kaneo_project" "by_slug" {
 - `is_public` (Boolean) Whether the project board is readable without signing in. Null API values are returned as false.
 - `name` (String) Project name.
 
-Lookup arguments must not be empty. Missing or ambiguous matches fail. Kaneo allows duplicate slugs within a workspace; use an ID to disambiguate.
+Lookup arguments must not be empty. Missing or ambiguous matches fail. Kaneo rejects conflicting keys for new projects. Use an ID if legacy projects share a key.
 
 The lookup also returns `id`, `workspace_id`, and `slug` when they are not supplied.

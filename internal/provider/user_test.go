@@ -42,9 +42,17 @@ func userTestConfig(t *testing.T, plan tfsdk.Plan, password types.String) tfsdk.
 func TestUserReadAndDeleteErrors(t *testing.T) {
 	for _, status := range []int{400, 401, 403, 404, 500} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
-			r, state, _ := userTestResource(t, func(w http.ResponseWriter, _ *http.Request) {
+			r, state, _ := userTestResource(t, func(w http.ResponseWriter, req *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(status)
+				if status == http.StatusNotFound {
+					if req.Method == http.MethodDelete {
+						testEncodeResponse(t, w, map[string]string{"code": "NOT_FOUND", "message": "User not found"})
+					} else {
+						testEncodeResponse(t, w, map[string]string{"code": "USER_NOT_FOUND"})
+					}
+					return
+				}
 				if _, err := fmt.Fprint(w, `{"message":"secret-password"}`); err != nil {
 					t.Error(err)
 				}
@@ -66,6 +74,40 @@ func TestUserReadAndDeleteErrors(t *testing.T) {
 				t.Fatal("credentials leaked")
 			}
 		})
+	}
+}
+
+func TestUserVerificationFailureRetainsPartialUpdate(t *testing.T) {
+	r, state, _ := userTestResource(t, func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method + " " + req.URL.Path {
+		case "POST /auth/admin/update-user":
+			testEncodeResponse(t, w, map[string]any{"id": "user-1", "name": "Test", "email": "new@example.com", "role": "user", "emailVerified": false})
+		case "PUT /admin/users/user-1/email-verified":
+			w.WriteHeader(http.StatusForbidden)
+			testEncodeResponse(t, w, map[string]string{"message": "secret detail"})
+		default:
+			t.Errorf("unexpected request: %s %s", req.Method, req.URL.Path)
+		}
+	})
+	var model userModel
+	if d := state.Get(t.Context(), &model); d.HasError() {
+		t.Fatal(d)
+	}
+	model.Email = types.StringValue("new@example.com")
+	model.EmailVerified = types.BoolValue(true)
+	model.PasswordWOVersion = types.Int64Value(2)
+	plan := testPlan(t, r, model)
+	resp := resource.UpdateResponse{State: state}
+	r.Update(t.Context(), resource.UpdateRequest{Plan: plan, State: state, Config: userTestConfig(t, plan, types.StringValue("secret-password"))}, &resp)
+	if !resp.Diagnostics.HasError() || strings.Contains(fmt.Sprint(resp.Diagnostics), "secret") {
+		t.Fatalf("expected sanitized verification error, got %v", resp.Diagnostics)
+	}
+	if d := resp.State.Get(t.Context(), &model); d.HasError() {
+		t.Fatal(d)
+	}
+	if model.Email.ValueString() != "new@example.com" || model.EmailVerified.ValueBool() || model.PasswordWOVersion.ValueInt64() != 1 {
+		t.Fatal("lost partial email update or recorded an unapplied change")
 	}
 }
 

@@ -12,7 +12,7 @@ services:
       retries: 30
 
   kaneo:
-    image: ghcr.io/usekaneo/kaneo:${KANEO_VERSION:-2.23.2}
+    image: ghcr.io/usekaneo/kaneo:${KANEO_VERSION:-2.53.0}
     ports:
       - "127.0.0.1:${KANEO_TEST_PORT:-5173}:5173"
     environment:

@@ -90,24 +90,39 @@ func TestWorkspaceMutationWireShapes(t *testing.T) {
 	}
 }
 
-func TestWorkspaceResourceRemovesMissingWorkspace(t *testing.T) {
-	t.Parallel()
-	r := &workspaceResource{client: testClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/auth/organization/list" {
-			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
-		}
-		if _, err := fmt.Fprint(w, `[]`); err != nil {
-			t.Error(err)
-		}
-	})}
-	state := tfsdk.State(testPlan(t, r, workspaceModel{ID: types.StringValue("missing"), Name: types.StringValue("Missing"), Slug: types.StringValue("missing"), Description: types.StringNull(), Logo: types.StringNull(), CreatedAt: types.StringValue("2026-01-02T03:04:05Z")}))
-	response := resource.ReadResponse{State: state}
-	r.Read(t.Context(), resource.ReadRequest{State: state}, &response)
-	if response.Diagnostics.HasError() {
-		t.Fatal(response.Diagnostics)
-	}
-	if !response.State.Raw.IsNull() {
-		t.Fatal("expected missing workspace to be removed from state")
+func TestWorkspaceResourceConfirmsDeletion(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		absent bool
+	}{
+		{"deleted", 404, `{"code":"NOT_FOUND","message":"Workspace not found"}`, true},
+		{"archived or inaccessible", 200, `["viewer"]`, false},
+		{"no admin access", 403, `{}`, false},
+		{"unknown endpoint", 404, `{"code":"NOT_FOUND","message":"Not found"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &workspaceResource{client: testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/auth/organization/list":
+					testEncodeResponse(t, w, []string{})
+				case "/admin/workspaces/missing/roles":
+					w.WriteHeader(tc.status)
+					if _, err := fmt.Fprint(w, tc.body); err != nil {
+						t.Error(err)
+					}
+				default:
+					t.Errorf("unexpected request: %s", r.URL.Path)
+				}
+			})}
+			state := tfsdk.State(testPlan(t, r, workspaceModel{ID: types.StringValue("missing")}))
+			response := resource.ReadResponse{State: state}
+			r.Read(t.Context(), resource.ReadRequest{State: state}, &response)
+			if response.Diagnostics.HasError() == tc.absent || response.State.Raw.IsNull() != tc.absent {
+				t.Fatalf("removed=%t diagnostics=%v", response.State.Raw.IsNull(), response.Diagnostics)
+			}
+		})
 	}
 }
 
@@ -175,7 +190,7 @@ func TestWorkspaceModelUsesMetadataDescriptionFallback(t *testing.T) {
 	}
 }
 
-func workspaceFromMetadata(description string) kaneoclient.Workspace {
+func workspaceFromMetadata(description string) kaneoclient.AuthWorkspace {
 	metadata := nullable.NewNullableWithValue(map[string]any{"description": description})
-	return kaneoclient.Workspace{Id: "workspace-1", Name: "Engineering", Slug: "engineering", Metadata: metadata, CreatedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+	return kaneoclient.AuthWorkspace{Id: "workspace-1", Name: "Engineering", Slug: "engineering", Metadata: metadata, CreatedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
 }

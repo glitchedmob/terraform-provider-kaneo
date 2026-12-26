@@ -5,6 +5,8 @@ package provider
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"strconv"
 	"time"
 
 	kaneoclient "github.com/glitchedmob/terraform-provider-kaneo/internal/client"
@@ -89,6 +91,57 @@ func requireWorkspaceLabel(label kaneoclient.Label) error {
 		return fmt.Errorf("label %q is task-specific; use a workspace-level label instead", label.Id)
 	}
 	return nil
+}
+
+// Each 202 commits a batch of up to 25 copies. Repeating DELETE on the
+// same root resumes the operation, including after an interrupted apply.
+func deleteWorkspaceLabel(ctx context.Context, client *kaneoclient.ClientWithResponses, label kaneoclient.Label) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	for attempts := 0; attempts < 1000; attempts++ {
+		response, err := client.DeleteLabelWithResponse(ctx, label.Id)
+		if err != nil {
+			return fmt.Errorf("delete label: %w", err)
+		}
+		switch response.StatusCode() {
+		case http.StatusOK:
+			if response.JSON200 == nil || response.JSON200.Id != label.Id {
+				return fmt.Errorf("delete label: response did not confirm the requested label")
+			}
+			return nil
+		case http.StatusAccepted:
+			pending := response.JSON202
+			if pending == nil || !bool(pending.PendingDeletion) || pending.Id != label.Id || pending.WorkspaceId.GetOrEmpty() != label.WorkspaceId.GetOrEmpty() || !pending.TaskId.IsNull() {
+				return fmt.Errorf("delete label: invalid pending deletion response")
+			}
+			continue
+		case http.StatusTooManyRequests:
+			delay := time.Second
+			if value := response.HTTPResponse.Header.Get("Retry-After"); value != "" {
+				if seconds, err := strconv.ParseUint(value, 10, 32); err == nil {
+					delay = time.Duration(seconds) * time.Second
+				} else if retryAt, err := http.ParseTime(value); err == nil {
+					delay = time.Until(retryAt)
+				}
+			}
+			if deadline, ok := ctx.Deadline(); ok && time.Now().Add(delay).After(deadline) {
+				return fmt.Errorf("delete label: retry delay exceeds the remaining timeout; retry later to resume")
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(max(delay, time.Second)):
+			}
+			continue
+		case http.StatusBadRequest, http.StatusNotFound:
+			current, err := getLabel(ctx, client, label.Id, label.WorkspaceId.GetOrEmpty())
+			if err != nil || current == nil {
+				return err
+			}
+		}
+		return apiResponseError("delete label", response.StatusCode(), response.Body)
+	}
+	return fmt.Errorf("delete label: batch limit reached; retry to resume deletion")
 }
 
 func labelModelFromAPI(label kaneoclient.Label) labelModel {

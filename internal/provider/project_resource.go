@@ -54,7 +54,7 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Validators:          []validator.String{stringvalidator.LengthAtLeast(1)},
 			},
 			"slug": schema.StringAttribute{
-				MarkdownDescription: "Prefix used in task identifiers, for example `PLAT` in `PLAT-12`. Must not be empty.",
+				MarkdownDescription: "Prefix used in task identifiers, for example `PLAT` in `PLAT-12`. Must be nonempty and unique within the workspace, including archived projects.",
 				Required:            true,
 				Validators:          []validator.String{stringvalidator.LengthAtLeast(1)},
 			},
@@ -71,7 +71,7 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Default:             stringdefault.StaticString(""),
 			},
 			"is_public": schema.BoolAttribute{
-				MarkdownDescription: "Whether the project board is readable without signing in. Defaults to false.",
+				MarkdownDescription: "Whether the project board is readable without signing in. Defaults to false. Changing visibility requires `project:share`.",
 				Optional:            true,
 				Computed:            true,
 				Default:             booldefault.StaticBool(false),

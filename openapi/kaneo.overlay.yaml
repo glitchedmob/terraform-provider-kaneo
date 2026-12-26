@@ -3,6 +3,12 @@ info:
   title: Kaneo client generation fixes
   version: 1.0.0
 actions:
+  - target: $.paths['/custom-field/reorder/{projectId}'].put
+    description: Avoid colliding with the upstream ReorderCustomFieldsResponse model.
+    update: {operationId: reorderProjectCustomFields}
+  - target: $.paths['/custom-field/value'].put
+    description: Avoid colliding with the upstream SetCustomFieldValueResponse model.
+    update: {operationId: setTaskCustomFieldValue}
   - target: $.components.schemas
     description: Narrow team membership and authenticated identity contracts. Session credentials are deliberately not modeled.
     update:
@@ -23,6 +29,7 @@ actions:
             required: [id]
             properties:
               id: {type: string}
+              role: {type: string}
   - target: $.paths['/auth/get-session'].get.responses['200']
     update:
       content:
@@ -50,7 +57,7 @@ actions:
     update:
       required: [organizationId]
   - target: $.components.schemas
-    description: Team fields used by the provider, verified against Better Auth 1.6.25 crud-team.mjs. Seeded teams may omit updatedAt.
+    description: Team fields used by the provider, verified against Better Auth 1.7.14. Seeded teams may omit updatedAt.
     update:
       OrganizationTeam:
         type: object
@@ -91,6 +98,12 @@ actions:
         properties:
           organizationId: {type: string}
           name: {type: string}
+  - target: $.components.schemas.BoardPagination.properties['page','pageSize','totalPages']
+    description: Page counts and offsets are integers.
+    update: {type: integer}
+  - target: $.components.schemas.BoardPagination.properties.total
+    description: A missing total must not be mistaken for a confirmed empty board.
+    update: {type: integer, x-go-type: '*int'}
   - target: $.components.schemas['Task','BoardTask'].properties.position.type
     description: Replace the nullable floating-point task position type.
     remove: true
@@ -134,7 +147,7 @@ actions:
   - target: $.components.schemas
     description: Define the workspace returned by Better Auth organization endpoints.
     update:
-      Workspace:
+      AuthWorkspace:
         type: object
         required:
           - id
@@ -167,22 +180,22 @@ actions:
   - target: $.paths['/auth/organization/create'].post.responses['200'].content['application/json'].schema
     description: Type the workspace returned after creation.
     update:
-      $ref: '#/components/schemas/Workspace'
+      $ref: '#/components/schemas/AuthWorkspace'
   - target: $.paths['/auth/organization/update'].post.responses['200'].content['application/json'].schema
     description: Type the workspace returned after an update.
     update:
-      $ref: '#/components/schemas/Workspace'
+      $ref: '#/components/schemas/AuthWorkspace'
   - target: $.paths['/auth/organization/delete'].post.responses['200'].content['application/json'].schema.type
     description: The delete endpoint returns the deleted workspace, not a string.
     remove: true
   - target: $.paths['/auth/organization/delete'].post.responses['200'].content['application/json'].schema
     description: Type the workspace returned after deletion.
     update:
-      $ref: '#/components/schemas/Workspace'
+      $ref: '#/components/schemas/AuthWorkspace'
   - target: $.paths['/auth/organization/list'].get.responses['200'].content['application/json'].schema.items
     description: Type each workspace returned by the organization list endpoint.
     update:
-      $ref: '#/components/schemas/Workspace'
+      $ref: '#/components/schemas/AuthWorkspace'
   - target: $.paths
     description: Include the separately maintained Better Auth admin operations.
     update:
@@ -192,13 +205,11 @@ actions:
         $ref: './kaneo.admin.openapi.yaml#/paths/~1auth~1admin~1get-user'
       /auth/admin/update-user:
         $ref: './kaneo.admin.openapi.yaml#/paths/~1auth~1admin~1update-user'
-      /auth/admin/remove-user:
-        $ref: './kaneo.admin.openapi.yaml#/paths/~1auth~1admin~1remove-user'
       /auth/admin/set-user-password:
         $ref: './kaneo.admin.openapi.yaml#/paths/~1auth~1admin~1set-user-password'
 
   - target: $.components.schemas
-    description: Dynamic role wire responses from Better Auth 1.6.25 crud-access-control.mjs. Permissions are objects, not serialized JSON.
+    description: Dynamic role wire responses from Better Auth 1.7.14 crud-access-control.mjs. Permissions are objects, not serialized JSON.
     update:
       WorkspaceRole:
         type: object
@@ -290,7 +301,7 @@ actions:
                           type: string
           responses:
             '200':
-              description: Better Auth 1.6.25 response
+              description: Better Auth 1.7.14 response
               content:
                 application/json:
                   schema:
@@ -311,7 +322,7 @@ actions:
               type: string
           responses:
             '200':
-              description: Better Auth 1.6.25 response
+              description: Better Auth 1.7.14 response
               content:
                 application/json:
                   schema:
@@ -338,7 +349,7 @@ actions:
                       "$ref": "#/components/schemas/WorkspaceRoleUpdate"
           responses:
             '200':
-              description: Better Auth 1.6.25 response
+              description: Better Auth 1.7.14 response
               content:
                 application/json:
                   schema:
@@ -362,7 +373,7 @@ actions:
                       type: string
           responses:
             '200':
-              description: Better Auth 1.6.25 response
+              description: Better Auth 1.7.14 response
               content:
                 application/json:
                   schema:
@@ -378,7 +389,7 @@ actions:
               type: string
           responses:
             '200':
-              description: Better Auth 1.6.25 response
+              description: Better Auth 1.7.14 response
               content:
                 application/json:
                   schema:
@@ -396,7 +407,7 @@ actions:
               type: string
           responses:
             '200':
-              description: Better Auth 1.6.25 response
+              description: Better Auth 1.7.14 response
               content:
                 application/json:
                   schema:
@@ -407,7 +418,7 @@ actions:
                       id:
                         type: string
   - target: $.components.schemas
-    description: Better Auth 1.6.25 membership wire shapes. Mutations return bare members or invitations except remove-member.
+    description: Better Auth 1.7.14 membership wire shapes. Mutations return bare members or invitations except remove-member.
     update:
       WorkspaceMembershipMember:
         type: object
@@ -453,10 +464,10 @@ actions:
                   members: {type: array, items: {$ref: '#/components/schemas/WorkspaceMembershipMember'}}
                   # Keep a pointer to reject a missing required total at runtime.
                   total: {type: integer, minimum: 0, x-go-type: '*int'}
+  - target: $.paths['/auth/organization/list-invitations'].get.parameters[0]
+    update: {required: true}
   - target: $.paths['/auth/organization/list-invitations'].get
     update:
-      parameters:
-        - {name: organizationId, in: query, required: true, schema: {type: string}}
       responses:
         '200':
           description: Bare invitation array, capped at 100 stored rows without pagination.

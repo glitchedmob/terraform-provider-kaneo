@@ -172,7 +172,7 @@ data "kaneo_column" "by_slug" {
 					}
 				},
 				Config:      base,
-				ExpectError: regexp.MustCompile(`Cannot delete column that contains tasks`),
+				ExpectError: regexp.MustCompile(`Cannot\s+delete\s+column\s+that\s+contains\s+tasks`),
 			},
 			{Config: cleared, Check: checks("Verified", 9, false)},
 			{
@@ -246,7 +246,13 @@ import {
 				}
 				return nil
 			}},
-			{Config: managed, ExpectError: regexp.MustCompile(`already\s+exists\s+in\s+this\s+project`)},
+			{Config: base + `
+resource "kaneo_column" "extra" {
+ project_id = kaneo_project.test.id
+ name = "To Do"
+}
+`, Check: resource.TestCheckResourceAttr("kaneo_column.extra", "slug", "to-do-2")},
+			{Config: base},
 			{Config: imported, Check: func(state *terraform.State) error {
 				projectID := state.RootModule().Resources["kaneo_project.test"].Primary.ID
 				columns, err := api.columns(projectID)
